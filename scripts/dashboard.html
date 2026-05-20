@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="en" class="bg-gray-950 text-gray-100">
+<head>
+  <script>
+    if (sessionStorage.getItem('ids_auth') !== 'true') {
+      window.location.href = 'login.html';
+    }
+  </script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Sentinel IDS - Live Monitor</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+  <style>
+    .alert-row {
+      transition: all 0.4s ease;
+    }
+    .alert-row.new {
+      background-color: rgba(34, 197, 94, 0.1);
+      animation: fadeIn 1.2s;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .hover\:bg-gray-800\/50:hover { background-color: rgba(31, 41, 55, 0.5); }
+  </style>
+</head>
+<body class="min-h-screen p-6 font-sans">
+  <div class="max-w-7xl mx-auto">
+    <!-- Header -->
+    <header class="mb-10 flex flex-col md:flex-row items-start justify-between gap-4">
+      <div>
+        <h1 class="text-5xl font-bold text-emerald-400 mb-2"> IPS Live Monitor</h1>
+        <p class="text-lg text-gray-400">Real-time Intrusion Detection Dashboard</p>
+      </div>
+      <button onclick="logout()" class="self-end rounded-xl bg-red-600 px-5 py-3 text-sm font-semibold text-white hover:bg-red-500 transition">
+        Logout
+      </button>
+    </header>
+
+    <!-- Stats Cards -->
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-10">
+      <div class="bg-gray-900/80 backdrop-blur-sm border border-gray-800 rounded-xl p-6 text-center">
+        <p class="text-gray-400 text-sm mb-1">Total Flows</p>
+        <p id="total-flows" class="text-4xl font-bold text-white">0</p>
+      </div>
+      <div class="bg-gray-900/80 backdrop-blur-sm border border-gray-800 rounded-xl p-6 text-center">
+        <p class="text-gray-400 text-sm mb-1">Attacks Detected</p>
+        <p id="attack-count" class="text-4xl font-bold text-red-500">0</p>
+      </div>
+      <div class="bg-gray-900/80 backdrop-blur-sm border border-gray-800 rounded-xl p-6 text-center">
+        <p class="text-gray-400 text-sm mb-1">Normal Traffic</p>
+        <p id="normal-count" class="text-4xl font-bold text-emerald-500">0</p>
+      </div>
+      <div class="bg-gray-900/80 backdrop-blur-sm border border-gray-800 rounded-xl p-6 text-center">
+        <p class="text-gray-400 text-sm mb-1">Last Detection</p>
+        <p id="last-type" class="text-xl font-semibold text-yellow-400 mt-2">—</p>
+      </div>
+    </div>
+
+    <div class="bg-gray-900/80 backdrop-blur-sm border border-gray-800 rounded-2xl p-6 mb-10 flex flex-col md:flex-row justify-between items-center gap-4 transition-all">
+      <div>
+        <h2 class="text-xl font-bold text-white mb-1 flex items-center gap-2">
+          <svg class="w-5 h-5 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+          System Controls
+        </h2>
+        <p class="text-xs text-gray-400">Manage backend ML engine and attack simulation scripts</p>
+      </div>
+      <div class="flex flex-wrap gap-4">
+        <button id="btn-engine" onclick="toggleEngine()" class="group relative px-6 py-2.5 rounded-lg font-semibold text-sm transition-all shadow-[0_0_15px_rgba(16,185,129,0.15)] bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/20">
+          <span class="flex items-center gap-2">
+            <span id="engine-indicator" class="w-2 h-2 rounded-full hidden"></span>
+            <span id="engine-text"> Start IPS Engine</span>
+          </span>
+        </button>
+
+        <button id="btn-sim" onclick="toggleSim()" class="group relative px-6 py-2.5 rounded-lg font-semibold text-sm transition-all shadow-[0_0_15px_rgba(245,158,11,0.15)] bg-orange-500/10 text-orange-400 border border-orange-500/30 hover:bg-orange-500/20">
+          <span class="flex items-center gap-2">
+            <span id="sim-indicator" class="w-2 h-2 rounded-full hidden"></span>
+            <span id="sim-text">💥 Start Simulation</span>
+          </span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Attack Simulation Controls -->
+    <div class="bg-gray-900/80 backdrop-blur-sm border border-gray-800 rounded-2xl p-6 mb-10">
+      <div class="flex flex-col md:flex-row justify-between items-start gap-4 mb-4">
+        <div>
+          <h2 class="text-xl font-bold text-white mb-1 flex items-center gap-2">
+            <svg class="w-5 h-5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z"></path></svg>
+            Attack Simulation
+          </h2>
+          <p class="text-xs text-gray-400">Manually trigger specific attack types for testing detection</p>
+        </div>
+        <button onclick="triggerAllAttacks()" class="px-6 py-2.5 rounded-lg font-semibold text-sm transition-all shadow-[0_0_15px_rgba(239,68,68,0.15)] bg-red-500/10 text-red-400 border border-red-500/30 hover:bg-red-500/20">
+          <span class="flex items-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg>
+            Trigger All Attacks
+          </span>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <button onclick="triggerAttack('fuzzer')" class="group relative p-4 rounded-xl font-semibold text-sm transition-all shadow-[0_0_15px_rgba(34,197,94,0.15)] bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/20 hover:scale-105">
+          <div class="flex flex-col items-center gap-2">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"></path></svg>
+            <span>Fuzzer Attack</span>
+            <span class="text-xs opacity-75">40 packets</span>
+          </div>
+        </button>
+
+        <button onclick="triggerAttack('exploit')" class="group relative p-4 rounded-xl font-semibold text-sm transition-all shadow-[0_0_15px_rgba(239,68,68,0.15)] bg-red-500/10 text-red-400 border border-red-500/30 hover:bg-red-500/20 hover:scale-105">
+          <div class="flex flex-col items-center gap-2">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+            <span>Exploit Attack</span>
+            <span class="text-xs opacity-75">80 packets</span>
+          </div>
+        </button>
+
+        <button onclick="triggerAttack('recon')" class="group relative p-4 rounded-xl font-semibold text-sm transition-all shadow-[0_0_15px_rgba(245,158,11,0.15)] bg-orange-500/10 text-orange-400 border border-orange-500/30 hover:bg-orange-500/20 hover:scale-105">
+          <div class="flex flex-col items-center gap-2">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+            <span>Recon Attack</span>
+            <span class="text-xs opacity-75">140 packets</span>
+          </div>
+        </button>
+
+        <button onclick="triggerAttack('dos')" class="group relative p-4 rounded-xl font-semibold text-sm transition-all shadow-[0_0_15px_rgba(168,85,247,0.15)] bg-purple-500/10 text-purple-400 border border-purple-500/30 hover:bg-purple-500/20 hover:scale-105">
+          <div class="flex flex-col items-center gap-2">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 5.636l-3.536 3.536m0 5.656l3.536 3.536M9.172 9.172L5.636 5.636m3.536 9.192L5.636 18.364M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+            <span>DoS Attack</span>
+            <span class="text-xs opacity-75">350 packets</span>
+          </div>
+        </button>
+      </div>
+
+      <div class="mt-4 text-center">
+        <p class="text-xs text-gray-400">Click any attack button to trigger it. Make sure the IPS Engine is running first!</p>
+      </div>
+    </div>
+
+    <!-- Live Alerts Table -->
+    <div class="bg-gray-900/80 backdrop-blur-sm border border-gray-800 rounded-2xl overflow-hidden">
+      <div class="p-6 border-b border-gray-800 flex justify-between items-center">
+        <div>
+          <h2 class="text-2xl font-semibold">Live Detections</h2>
+          <p class="text-gray-400 text-sm mt-1">Updates in real-time as traffic is analyzed</p>
+        </div>
+        <button onclick="document.getElementById('download-section').scrollIntoView({behavior: 'smooth'})" class="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm hover:bg-blue-500 transition">Go to Download</button>
+      </div>
+      <div class="overflow-x-auto max-h-[50vh] overflow-y-auto">
+        <table class="w-full text-left">
+          <thead class="bg-gray-800 sticky top-0">
+            <tr>
+              <th class="p-4">Timestamp</th>
+              <th class="p-4">Source</th>
+              <th class="p-4">Destination</th>
+              <th class="p-4">Protocol</th>
+              <th class="p-4">Service</th>
+              <th class="p-4">Type</th>
+            </tr>
+          </thead>
+          <tbody id="alerts-body" class="text-sm"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Download Report -->
+    <div id="download-section" class="bg-gray-900/80 backdrop-blur-sm border border-gray-800 rounded-2xl p-6 mb-10">
+      <h2 class="text-xl font-semibold text-white mb-4">Download Statement</h2>
+      <div class="grid gap-4 lg:grid-cols-4">
+        <div>
+          <label class="block text-gray-400 text-sm mb-2" for="report-date-start">Date from</label>
+          <div class="flex gap-2 items-stretch">
+            <input id="report-date-start" type="text" maxlength="10" placeholder="YYYY-MM-DD" oninput="formatDateInput(this)" class="flex-1 min-w-0 rounded-xl border border-gray-700 bg-gray-950/80 px-4 py-3 text-sm text-white placeholder:text-gray-500 focus:border-emerald-500 focus:outline-none" />
+            <button type="button" onclick="clearField('report-date-start')" class="px-2.5 py-2 rounded-xl bg-gray-800 text-gray-300 text-xs hover:bg-gray-700">Clear</button>
+          </div>
+        </div>
+        <div>
+          <label class="block text-gray-400 text-sm mb-2" for="report-date-end">Date to</label>
+          <div class="flex gap-2 items-stretch">
+            <input id="report-date-end" type="text" maxlength="10" placeholder="YYYY-MM-DD" oninput="formatDateInput(this)" class="flex-1 min-w-0 rounded-xl border border-gray-700 bg-gray-950/80 px-4 py-3 text-sm text-white placeholder:text-gray-500 focus:border-emerald-500 focus:outline-none" />
+            <button type="button" onclick="clearField('report-date-end')" class="px-2.5 py-2 rounded-xl bg-gray-800 text-gray-300 text-xs hover:bg-gray-700">Clear</button>
+          </div>
+        </div>
+        <div>
+          <label class="block text-gray-400 text-sm mb-2" for="report-time-start">Time from</label>
+          <div class="flex gap-2 items-center">
+            <input id="report-time-start" type="text" placeholder="hh:mm" class="flex-1 min-w-0 rounded-xl border border-gray-700 bg-gray-950/80 px-3 py-2 text-sm text-white placeholder:text-gray-500 focus:border-emerald-500 focus:outline-none" />
+            <select id="report-ampm-start" class="rounded-xl border border-gray-700 bg-gray-950/80 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none">
+              <option>AM</option>
+              <option>PM</option>
+            </select>
+            <button type="button" onclick="clearField('report-time-start')" class="px-2.5 py-2 rounded-xl bg-gray-800 text-gray-300 text-xs hover:bg-gray-700">Clear</button>
+          </div>
+        </div>
+        <div>
+          <label class="block text-gray-400 text-sm mb-2" for="report-time-end">Time to</label>
+          <div class="flex gap-2 items-center">
+            <input id="report-time-end" type="text" placeholder="hh:mm" class="flex-1 min-w-0 rounded-xl border border-gray-700 bg-gray-950/80 px-3 py-2 text-sm text-white placeholder:text-gray-500 focus:border-emerald-500 focus:outline-none" />
+            <select id="report-ampm-end" class="rounded-xl border border-gray-700 bg-gray-950/80 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none">
+              <option>AM</option>
+              <option>PM</option>
+            </select>
+            <button type="button" onclick="clearField('report-time-end')" class="px-2.5 py-2 rounded-xl bg-gray-800 text-gray-300 text-xs hover:bg-gray-700">Clear</button>
+          </div>
+        </div>
+      </div>
+      <div class="mt-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <p id="download-status" class="text-sm text-gray-400">Select either a date range, a time range, or both.</p>
+        <button id="btn-download" onclick="downloadReport()" class="px-8 py-3 rounded-xl bg-blue-600 text-white font-semibold hover:bg-blue-500 transition">Download PDF</button>
+      </div>
+    </div>
+
+    <footer class="text-center text-gray-500 text-sm mt-8">
+        Multi-Head DNN IDS • Live Monitoring • Updated in real-time<br>
+        © 2026 Revserved by team 1. All rights reserved.
+    </footer>
+  </div>
+
+  <script>
+    // === REPLACE WITH YOUR FIREBASE CONFIG ===
+    const firebaseConfig = {
+      apiKey: "YOUR_API_KEY_HERE",
+      authDomain: "ids-dashboard-aa8c0.firebaseapp.com",
+      databaseURL: "https://ids-dashboard-aa8c0-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "ids-dashboard-aa8c0",
+      storageBucket: "ids-dashboard-aa8c0.firebasestorage.app",
+      messagingSenderId: "YOUR_SENDER_ID",
+      appId: "YOUR_APP_ID"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+    const alertsRef = db.ref('alerts');
+
+    let totalFlows = 0;
+    let attackCount = 0;
+    let normalCount = 0;
+    const alertEntries = [];
+
+    function parseTimestamp(timestamp) {
+      const [datePart, timePart] = timestamp.split(' ');
+      if (!datePart || !timePart) return null;
+      const [year, month, day] = datePart.split('-').map(Number);
+      const [hour, minute, second] = timePart.split(':').map(Number);
+      return new Date(year, month - 1, day, hour, minute, second);
+    }
+
+    function parseTime(timestamp) {
+      const [, timePart] = timestamp.split(' ');
+      if (!timePart) return null;
+      const [hour, minute] = timePart.split(':').map(Number);
+      return hour * 60 + minute;
+    }
+
+    function parseTime12h(value, ampm) {
+      if (!value) return null;
+      const match = value.match(/^(\d{1,2}):(\d{2})$/);
+      if (!match) return null;
+      let hour = parseInt(match[1], 10);
+      const minute = parseInt(match[2], 10);
+      if (hour < 1 || hour > 12 || minute < 0 || minute > 59) return null;
+      if (ampm === 'PM' && hour < 12) hour += 12;
+      if (ampm === 'AM' && hour === 12) hour = 0;
+      return hour * 60 + minute;
+    }
+
+    function formatDateInput(input) {
+      let value = input.value.replace(/[^0-9]/g, '');
+      if (value.length > 8) {
+        value = value.slice(0, 8);
+      }
+      if (value.length >= 5) {
+        input.value = `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6)}`;
+      } else if (value.length >= 3) {
+        input.value = `${value.slice(0, 4)}-${value.slice(4)}`;
+      } else {
+        input.value = value;
+      }
+    }
+
+    function clearField(fieldId) {
+      const field = document.getElementById(fieldId);
+      if (field) field.value = '';
+    }
+
+    function logout() {
+      sessionStorage.removeItem('ids_auth');
+      window.location.href = 'login.html';
+    }
+
+    function getProtocolName(protocolNum) {
+      const protocols = {
+        6: 'TCP',
+        17: 'UDP',
+        1: 'ICMP',
+        2: 'IGMP',
+        41: 'IPv6',
+        47: 'GRE',
+        50: 'ESP',
+        51: 'AH'
+      };
+      return protocols[protocolNum] || `Num-${protocolNum}`;
+    }
+
+    function addAlertRow(data, keepEntry = true) {
+      if (keepEntry) {
+        alertEntries.push(data);
+      }
+      totalFlows++;
+      if (data.label === "Malicious") attackCount++;
+      else normalCount++;
+
+      document.getElementById('total-flows').textContent = totalFlows;
+      document.getElementById('attack-count').textContent = attackCount;
+      document.getElementById('normal-count').textContent = normalCount;
+      document.getElementById('last-type').textContent = data.attack_type;
+
+      const tbody = document.getElementById('alerts-body');
+      const row = document.createElement('tr');
+      row.className = 'alert-row new border-b border-gray-800 hover:bg-gray-800/50';
+      
+      const protocolName = getProtocolName(data.protocol);
+      const protocolColor = data.protocol === 6 ? 'text-blue-400' : data.protocol === 17 ? 'text-purple-400' : 'text-gray-400';
+
+      row.innerHTML = `
+        <td class="p-4 whitespace-nowrap">${data.timestamp}</td>
+        <td class="p-4 font-mono text-sm">${data.src_ip}:${data.src_port}</td>
+        <td class="p-4 font-mono text-sm">${data.dst_ip}:${data.dst_port}</td>
+        <td class="p-4 font-semibold ${protocolColor}">${protocolName}</td>
+        <td class="p-4 text-xs text-gray-300">${data.service}</td>
+        <td class="p-4 font-semibold ${data.label === 'Malicious' ? 'text-red-400' : 'text-emerald-400'}">
+          ${data.attack_type}
+        </td>
+      `;
+
+      tbody.insertBefore(row, tbody.firstChild);
+
+      // Remove "new" class after animation
+      setTimeout(() => row.classList.remove('new'), 1500);
+    }
+
+    function downloadReport() {
+      const dateStart = document.getElementById('report-date-start').value;
+      const dateEnd = document.getElementById('report-date-end').value;
+      const timeStart = document.getElementById('report-time-start').value;
+      const timeEnd = document.getElementById('report-time-end').value;
+      const ampmStart = document.getElementById('report-ampm-start').value;
+      const ampmEnd = document.getElementById('report-ampm-end').value;
+      const status = document.getElementById('download-status');
+      status.textContent = '';
+
+      if (!dateStart && !dateEnd && !timeStart && !timeEnd) {
+        status.textContent = 'Select a date range, a time range, or both to download the report.';
+        return;
+      }
+
+      const selectedEntries = alertEntries.filter((entry) => {
+        const entryDate = parseTimestamp(entry.timestamp);
+        const entryTime = parseTime(entry.timestamp);
+        if (!entryDate || entryTime === null) return false;
+
+        let valid = true;
+        if (dateStart) {
+          const startDate = new Date(dateStart);
+          startDate.setHours(0, 0, 0, 0);
+          valid = valid && entryDate >= startDate;
+        }
+        if (dateEnd) {
+          const endDate = new Date(dateEnd);
+          endDate.setHours(23, 59, 59, 999);
+          valid = valid && entryDate <= endDate;
+        }
+        if (timeStart) {
+          const startMinutes = parseTime12h(timeStart, ampmStart);
+          if (startMinutes === null) return false;
+          valid = valid && entryTime >= startMinutes;
+        }
+        if (timeEnd) {
+          const endMinutes = parseTime12h(timeEnd, ampmEnd);
+          if (endMinutes === null) return false;
+          valid = valid && entryTime <= endMinutes;
+        }
+        return valid;
+      });
+
+      if (selectedEntries.length === 0) {
+        status.textContent = 'No alerts found for the selected filters.';
+        return;
+      }
+
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+      doc.setFontSize(18);
+      doc.text('Sentinel IPS Detection Statement', 40, 50);
+      doc.setFontSize(11);
+      const dateRangeText = dateStart && dateEnd ? `${dateStart} to ${dateEnd}` : dateStart ? `From ${dateStart}` : dateEnd ? `Until ${dateEnd}` : 'Any date';
+      const timeRangeText = timeStart && timeEnd ? `${timeStart} to ${timeEnd}` : timeStart ? `From ${timeStart}` : timeEnd ? `Until ${timeEnd}` : 'Any time';
+      doc.text(`Date range: ${dateRangeText}`, 40, 72);
+      doc.text(`Time range: ${timeRangeText}`, 40, 88);
+      doc.text(`Generated: ${new Date().toLocaleString()}`, 40, 104);
+
+      const tableRows = selectedEntries.map((entry) => {
+        const protocolName = (() => {
+          const protocols = { 6: 'TCP', 17: 'UDP', 1: 'ICMP' };
+          return protocols[entry.protocol] || `Num-${entry.protocol}`;
+        })();
+        return {
+          timestamp: entry.timestamp,
+          source: `${entry.src_ip}:${entry.src_port}`,
+          destination: `${entry.dst_ip}:${entry.dst_port}`,
+          protocol: protocolName,
+          service: entry.service,
+          type: entry.attack_type
+        };
+      });
+
+      doc.autoTable({
+        startY: 130,
+        head: [[ 'Timestamp', 'Source', 'Destination', 'Protocol', 'Service', 'Type' ]],
+        body: tableRows.map(row => [row.timestamp, row.source, row.destination, row.protocol, row.service, row.type]),
+        styles: {
+          fontSize: 9,
+          cellPadding: 4,
+          overflow: 'linebreak',
+          cellWidth: 'wrap'
+        },
+        headStyles: {
+          fillColor: [30, 41, 59],
+          textColor: 255,
+          halign: 'left'
+        },
+        columnStyles: {
+          0: { cellWidth: 100 },
+          1: { cellWidth: 100 },
+          2: { cellWidth: 100 },
+          3: { cellWidth: 60 },
+          4: { cellWidth: 120 },
+          5: { cellWidth: 70 }
+        },
+        margin: { left: 40, right: 40 },
+        pageBreak: 'auto',
+        theme: 'grid'
+      });
+
+      const filename = `sentinel_report_${dateStart || 'all'}_${dateEnd || 'all'}_${timeStart || 'all'}_${timeEnd || 'all'}.pdf`;
+      doc.save(filename);
+      status.textContent = `PDF downloaded for ${selectedEntries.length} records.`;
+    }
+
+    // Listen for new alerts
+    alertsRef.limitToLast(100).on('child_added', (snapshot) => {
+      const data = snapshot.val();
+      addAlertRow(data);
+    });
+
+    // Load recent alerts on page load
+    alertsRef.limitToLast(50).once('value', (snapshot) => {
+      snapshot.forEach((child) => {
+        addAlertRow(child.val());
+      });
+    });
+
+    // =============================
+    // Bridge API Integration
+    // =============================
+    const API_BASE = "http://127.0.0.1:5000/api";
+    let engineRunning = false;
+    let simRunning = false;
+
+    async function updateStatus() {
+      try {
+        const res = await fetch(`${API_BASE}/status`);
+        if (!res.ok) return;
+        const data = await res.json();
+        
+        engineRunning = data.engine;
+        simRunning = data.sim;
+
+        // Update Engine Button UI
+        const btnEngine = document.getElementById('btn-engine');
+        const textEngine = document.getElementById('engine-text');
+        const indEngine = document.getElementById('engine-indicator');
+        
+        if (engineRunning) {
+          btnEngine.className = "group relative px-6 py-2.5 rounded-lg font-semibold text-sm transition-all shadow-[0_0_15px_rgba(239,68,68,0.15)] bg-red-500/10 text-red-400 border border-red-500/30 hover:bg-red-500/20";
+          textEngine.innerText = "🛑 Stop IPS Engine";
+          indEngine.className = "w-2 h-2 rounded-full bg-red-500 shadow-[0_0_5px_#ef4444] animate-pulse";
+          indEngine.classList.remove('hidden');
+        } else {
+          btnEngine.className = "group relative px-6 py-2.5 rounded-lg font-semibold text-sm transition-all shadow-[0_0_15px_rgba(16,185,129,0.15)] bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/20";
+          textEngine.innerText = "🚀 Start IPS Engine";
+          indEngine.classList.add('hidden');
+        }
+
+        // Update Sim Button UI
+        const btnSim = document.getElementById('btn-sim');
+        const textSim = document.getElementById('sim-text');
+        const indSim = document.getElementById('sim-indicator');
+
+        if (simRunning) {
+          btnSim.className = "group relative px-6 py-2.5 rounded-lg font-semibold text-sm transition-all shadow-[0_0_15px_rgba(239,68,68,0.15)] bg-red-500/10 text-red-400 border border-red-500/30 hover:bg-red-500/20";
+          textSim.innerText = "🛑 Stop Simulation";
+          indSim.className = "w-2 h-2 rounded-full bg-red-500 shadow-[0_0_5px_#ef4444] animate-pulse";
+          indSim.classList.remove('hidden');
+        } else {
+          btnSim.className = "group relative px-6 py-2.5 rounded-lg font-semibold text-sm transition-all shadow-[0_0_15px_rgba(245,158,11,0.15)] bg-orange-500/10 text-orange-400 border border-orange-500/30 hover:bg-orange-500/20";
+          textSim.innerText = "💥 Start Simulation";
+          indSim.classList.add('hidden');
+        }
+
+      } catch (err) {
+        // API not available, ignore errors to keep console clean
+      }
+    }
+
+    async function toggleEngine() {
+      const endpoint = engineRunning ? `${API_BASE}/stop_engine` : `${API_BASE}/start_engine`;
+      try {
+        await fetch(endpoint, { method: 'POST' });
+        updateStatus();
+      } catch (err) {
+        alert("Failed to connect to Bridge API. Please ensure bridge.py is running on port 5000.");
+      }
+    }
+
+    async function toggleSim() {
+      const endpoint = simRunning ? `${API_BASE}/stop_sim` : `${API_BASE}/start_sim`;
+      try {
+        await fetch(endpoint, { method: 'POST' });
+        updateStatus();
+      } catch (err) {
+        alert("Failed to connect to Bridge API. Please ensure bridge.py is running on port 5000.");
+      }
+    }
+
+    async function triggerAttack(attackType) {
+      const endpoint = `${API_BASE}/trigger_attack/${attackType}`;
+      try {
+        const response = await fetch(endpoint, { method: 'POST' });
+        const result = await response.json();
+
+        if (result.status) {
+          // Show success message
+          showNotification(`${attackType.charAt(0).toUpperCase() + attackType.slice(1)} attack triggered successfully!`, 'success');
+        } else {
+          showNotification(`Failed to trigger ${attackType} attack: ${result.message}`, 'error');
+        }
+      } catch (err) {
+        showNotification("Failed to connect to Bridge API. Please ensure bridge.py is running on port 5000.", 'error');
+      }
+    }
+
+    async function triggerAllAttacks() {
+      const endpoint = `${API_BASE}/trigger_all_attacks`;
+      try {
+        const response = await fetch(endpoint, { method: 'POST' });
+        const result = await response.json();
+
+        if (result.status) {
+          showNotification("All attacks triggered successfully!", 'success');
+        } else {
+          showNotification(`Failed to trigger attacks: ${result.message}`, 'error');
+        }
+      } catch (err) {
+        showNotification("Failed to connect to Bridge API. Please ensure bridge.py is running on port 5000.", 'error');
+      }
+    }
+
+    function showNotification(message, type = 'info') {
+      // Create notification element
+      const notification = document.createElement('div');
+      notification.className = `fixed top-4 right-4 z-50 px-6 py-4 rounded-lg font-semibold text-sm shadow-lg transform transition-all duration-300 translate-x-full`;
+
+      if (type === 'success') {
+        notification.className += ' bg-emerald-500/90 text-white border border-emerald-400/30';
+      } else if (type === 'error') {
+        notification.className += ' bg-red-500/90 text-white border border-red-400/30';
+      } else {
+        notification.className += ' bg-blue-500/90 text-white border border-blue-400/30';
+      }
+
+      notification.innerHTML = `
+        <div class="flex items-center gap-2">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            ${type === 'success' ? '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>' :
+              type === 'error' ? '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>' :
+              '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>'}
+          </svg>
+          <span>${message}</span>
+        </div>
+      `;
+
+      document.body.appendChild(notification);
+
+      // Animate in
+      setTimeout(() => {
+        notification.classList.remove('translate-x-full');
+      }, 100);
+
+      // Auto remove after 4 seconds
+      setTimeout(() => {
+        notification.classList.add('translate-x-full');
+        setTimeout(() => {
+          if (notification.parentNode) {
+            notification.parentNode.removeChild(notification);
+          }
+        }, 300);
+      }, 4000);
+    }
+
+    // Poll status every 3 seconds
+    setInterval(updateStatus, 3000);
+    // Initial status check
+    updateStatus();
+  </script>
+</body>
+</html>

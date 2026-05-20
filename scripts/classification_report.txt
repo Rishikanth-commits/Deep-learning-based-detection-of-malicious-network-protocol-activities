@@ -1,0 +1,9 @@
+              precision    recall  f1-score   support
+
+    Analysis      0.000     0.000     0.000         0
+         DoS      0.000     0.000     0.000         0
+      Normal      1.000     0.400     0.571        10
+
+    accuracy                          0.400        10
+   macro avg      0.333     0.133     0.190        10
+weighted avg      1.000     0.400     0.571        10

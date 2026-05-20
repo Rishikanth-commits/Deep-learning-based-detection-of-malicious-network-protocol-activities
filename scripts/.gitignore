@@ -1,0 +1,7 @@
+*.pth
+*.pkl
+*.csv
+__pycache__/
+.env
+models/
+preprocessed/
